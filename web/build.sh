@@ -10,6 +10,15 @@ ROOT=$PWD
 DIST=$ROOT/web/dist
 SRC=$ROOT/vendor/src/psdoom-web
 command -v emcc >/dev/null || { echo "Emscripten is missing: brew install emscripten" >&2; exit 1; }
+# In a git worktree, setup.sh's two clones are linked from the main checkout instead of set up
+# again: tools that copy ignored files into a new worktree skip nested git repos, and this build
+# only reads them (git archive, the zdbsp binary).
+MAIN=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+for repo in psdoom-ng zdbsp; do
+  if [[ "$MAIN" != "$ROOT" && ! -e vendor/src/$repo && -d "$MAIN/vendor/src/$repo" ]]; then
+    mkdir -p vendor/src && ln -s "$MAIN/vendor/src/$repo" "vendor/src/$repo"
+  fi
+done
 [[ -d vendor/src/psdoom-ng/.git && -x vendor/src/zdbsp/build/zdbsp && -f wads/freedoom2.wad ]] \
   || { echo "Run ./setup.sh first." >&2; exit 1; }
 

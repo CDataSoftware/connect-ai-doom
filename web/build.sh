@@ -103,7 +103,9 @@ for f in pyodide.js pyodide.asm.js pyodide.asm.wasm python_stdlib.zip pyodide-lo
 cp "$PY_CACHE"/pyodide.txt "$PY_CACHE"/python.txt "$PY_CACHE"/pillow.txt "$DIST/licenses/"
 (
   cd vendor/src/zdbsp
-  em++ -O2 -w -DNO_MAP_VIEWER -DDISABLE_SSE -Dstricmp=strcasecmp -Dstrnicmp=strncasecmp -sUSE_ZLIB=1 main.cpp blockmapbuilder.cpp \
+  # Like setup.sh's native build: newer libc++ (Homebrew's Emscripten 7) no longer pulls in
+  # <algorithm> through other headers, and blockmapbuilder.cpp calls std::fill without including it
+  em++ -include algorithm -O2 -w -DNO_MAP_VIEWER -DDISABLE_SSE -Dstricmp=strcasecmp -Dstrnicmp=strncasecmp -sUSE_ZLIB=1 main.cpp blockmapbuilder.cpp \
     processor.cpp processor_udmf.cpp sc_man.cpp wad.cpp nodebuild.cpp nodebuild_events.cpp nodebuild_extract.cpp \
     nodebuild_gl.cpp nodebuild_utility.cpp nodebuild_classify_nosse2.cpp -sMODULARIZE -sEXPORT_NAME=createZdbsp \
     -sINVOKE_RUN=0 -sALLOW_MEMORY_GROWTH -sFORCE_FILESYSTEM -sEXPORTED_RUNTIME_METHODS=FS,callMain -o "$KIT/zdbsp.js"

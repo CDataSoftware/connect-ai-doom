@@ -122,12 +122,30 @@ import sys
 analytics = """<script async src="https://plausible.joekarlsson.io/js/pa-CMybn7KnTCbpVs_M_GdO7.js"></script>
 <script>
   window.plausible=window.plausible||function(){(plausible.q=plausible.q||[]).push(arguments)},plausible.init=plausible.init||function(i){plausible.o=i||{}};
-  plausible.init()
+  plausible.init();
+  // The first uncaught error from the site's own code, as "JS Error" (props message, source, path).
+  // One per page, so a looping error can't flood Plausible; extension and cross-origin errors aren't ours.
+  (function () {
+    var sent = false;
+    function report(message, source) {
+      if (sent) return;
+      sent = true;
+      plausible('JS Error', { props: { message: String(message).slice(0, 200), source: source, path: location.pathname } });
+    }
+    addEventListener('error', function (e) {
+      if (String(e.filename).indexOf(location.origin + '/') !== 0) return;
+      // The browser's note that a resize callback ran on to the next frame; nothing broke
+      if (String(e.message).indexOf('ResizeObserver loop') >= 0) return;
+      report(e.message, e.filename + ':' + e.lineno);
+    });
+    addEventListener('unhandledrejection', function (e) { report(e.reason, 'promise'); });
+  })();
 </script>"""
 def write_with_analytics(name, page):
     assert page.count("</title>") == 1, f"{name}: expected one <title>"
     open(f"{sys.argv[1]}/{name}", "w").write(page.replace("</title>", "</title>\n" + analytics, 1))
-for name in ("about.html", "licenses.html"):
+# 404.html: GitHub Pages serves it for any missing path, and it sends the "404" event
+for name in ("about.html", "licenses.html", "404.html"):
     write_with_analytics(name, open(f"web/{name}").read())
 page = open("panel/index.html").read()
 assert page.count("\n<script>\n") == 1, "panel/index.html: expected one inline <script>"

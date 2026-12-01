@@ -18,6 +18,15 @@ from helpers import PAT, ROOT, USER, FakeMCP, fake_claude_env, free_port, tiny_i
 FAKE_PSDOOM = r'''#!/bin/bash
 set -euo pipefail
 printf '%s\n' "$@" > state/psdoom-args.txt
+printf '%s\n' "$@" | grep -A1 -e -geometry | tail -1 >> state/psdoom-geometries.txt
+# FAKE_DISPLAY_CHANGE: mid-game, the display changes once, and the stage writes the relayout file
+# and quits, as tools/stage.js does. raid.sh ends this game (SIGKILL) and plays the level again.
+if [[ -n "${FAKE_DISPLAY_CHANGE:-}" && ! -f "$FAKE_LOG_DIR/screen" ]]; then
+  echo "$FAKE_DISPLAY_CHANGE" > "$FAKE_LOG_DIR/screen"
+  echo changed > state/relayout
+  kill "$PSDOOM_STAGE_PID"
+  exec /bin/sleep 30
+fi
 echo "${PSDOOM_AGENT_DIR#"$PWD/"} ${PSDOOM_AGENT_CLAUDE:-} ${PSDOOM_AGENT_LOOP:-} ${PSDOOM_OPT_GOD:-} ${PSDOOM_OPT_SAVED:-} ${PSDOOM_OPT_OFFLINE:-} ${PSDOOM_OPT_MUSIC:-} ${PSDOOM_OPT_SFX:-}" > state/psdoom-agent.txt
 echo "${PSDOOM_AGENT_MODELS:-} ${PSDOOM_AGENT_MODEL:-}" > state/psdoom-models.txt
 echo "${PSDOOM_FRAMELESS:-} ${SDL_VIDEO_WINDOW_POS:-}" > state/psdoom-env.txt
@@ -38,7 +47,7 @@ FAKE_OPEN = '#!/bin/bash\necho "$@" >> "$FAKE_LOG_DIR/open.txt"\n'
 # (the stage) are logged, and stay up like the real stage until raid.sh kills it: raid.sh ends the
 # game when the stage quits.
 FAKE_OSASCRIPT = r'''#!/bin/bash
-if [[ "$*" == *NSScreen* ]]; then echo "${FAKE_SCREEN:-0 0 1512 982 32}"; exit; fi
+if [[ "$*" == *NSScreen* ]]; then cat "$FAKE_LOG_DIR/screen" 2>/dev/null || echo "${FAKE_SCREEN:-0 0 1512 982 32}"; exit; fi
 printf '%s\n' "$*" >> "$FAKE_LOG_DIR/osascript.txt"
 exec /bin/sleep 120
 '''
@@ -356,6 +365,21 @@ exec "$0-game" "$@"
         self.assertEqual(args[args.index("-geometry") + 1], "1280x960")
         self.assertEqual((self.state / "psdoom-env.txt").read_text().split(), ["1", "1512,-140"])
         self.assertRegex((self.logs / "osascript.txt").read_text(), r"\?stage=0,60,1280,960,1280,0")
+
+    def test_full_screen_layout_follows_a_display_change(self):
+        """Mirroring turned on mid-game: the laptop's screen becomes the projector's 1920x1080."""
+        self.built_from_this_patch()
+        with FakeMCP() as mcp, fake_claude_env(self.base, mcp.url) as env:
+            r = self.raid(env={**env, "_layout": {"LAYOUT": "full", "FAKE_DISPLAY_CHANGE": "0 0 1920 1080 0"}},
+                          panel=True)
+        self.assert_played(r)
+        self.assertIn("The display changed", r.stderr)
+        self.assertEqual((self.state / "psdoom-geometries.txt").read_text().split(), ["960x720", "1280x960"])
+        self.assertEqual((self.state / "psdoom-env.txt").read_text().split(), ["1", "0,60"])
+        stages = (self.logs / "osascript.txt").read_text()
+        self.assertRegex(stages, r"\?stage=24,147,960,720,1008,32 \S*/state/relayout")
+        self.assertRegex(stages, r"\?stage=0,60,1280,960,1280,0 ")
+        self.assertFalse((self.state / "relayout").exists())
 
     def test_an_older_build_is_rebuilt(self):
         """After a pull brings a new patch, raid.sh rebuilds just the game, then plays."""

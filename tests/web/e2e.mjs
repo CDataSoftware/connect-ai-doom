@@ -143,7 +143,7 @@ const connectAIClick = (p, sel) => p.evaluate(sel => {
   document.querySelector(sel).click();
   return sent().slice(before).join();
 }, sel);
-// the props of each event of this name the page sent (the Plausible queue, as above)
+// the props of each event of this name the page sent (the Plausible queue, as above): every goal the site counts
 const sent = (p, name) => p.evaluate(name => (window.plausible.q || []).filter(a => a[0] === name).map(a => a[1]?.props || {}), name);
 const settingsOpen = p => p.evaluate(() => !!document.getElementById("ai-settings")?.open);
 const builderOpen = p => p.evaluate(() => !!document.getElementById("ai-build")?.open);
@@ -246,6 +246,8 @@ test("clearing the level: step 3, the red door, and the end card", async (t, b) 
   t.check((await panel(p)).vault.length === 1, "the red door's try shows in the panel");
   await p.waitForSelector("#coach-end:not([hidden])", {timeout: 10000});
   t.check(/LEVEL CLEAR · 45\/45 RECORDS/.test(await text(p, "#coach-end")), "the end card counts the records");
+  t.check((await sent(p, "Rooms cleared")).length === 1 && (await sent(p, "Red door")).length === 1
+          && (await sent(p, "Level clear"))[0]?.how === "played", "Rooms cleared, Red door and Level clear (how=played) are counted");
   const signup = p.locator("#coach-end a", {hasText: "TRY CONNECT AI FREE"});
   t.check(await signup.getAttribute("href") === "https://cloud.cdata.com/" && await signup.getAttribute("target") === "_blank",
           "TRY CONNECT AI FREE opens the sign-up in a new tab");
@@ -278,9 +280,23 @@ test("freeing the mouse mid-run shows how far you got, the sign-up and RESUME; n
   t.check(await p.evaluate(() => document.activeElement?.id === "canvas"), "and hands the keys back to the game");
   await p.evaluate(() => window.ConnectDoomReplay.send("OPTION 0 1"));   // Claude plays on
   await gameSays(p, s => s.options.claude_plays === 1);
+  // the page hands the marine to Claude on its next look at the game's options: free the mouse after that
+  await eventually(async () => (await panel(p)).game.mode === "replay", "Claude's run on the page");
   await esc();
   await p.waitForTimeout(500);
   t.check(await p.isHidden("#coach-release"), "while Claude plays, freeing the mouse shows nothing");
+});
+
+test("leaving mid-level says how far the player got; watching Claude says nothing", async (t, b) => {
+  const p = await open(b, t);
+  await p.evaluate(() => dispatchEvent(new Event("pagehide")));
+  t.check(!(await sent(p, "Left mid-level")).length, "leaving while Claude plays isn't counted");
+  await takeOver(p);
+  const pids = (await game(p)).monsters.filter(m => m.pid % 3 === 0).map(m => m.pid);   // one room's records
+  await p.evaluate(pids => pids.forEach(pid => Module.bridge(`kill ${pid}`)), pids);
+  await p.evaluate(() => dispatchEvent(new Event("pagehide")));
+  const [left] = await sent(p, "Left mid-level"), killed = (await panel(p)).kill_total;
+  t.check(left?.records === `${killed}/45` && left.rooms === "1" && /^[12]$/.test(left.step), `Left mid-level: ${JSON.stringify(left)}`);
 });
 
 test("the panel's record card links the sign-up after a kill", async (t, b) => {
@@ -336,6 +352,7 @@ test("dying: the level restarts, every record back", async (t, b) => {
   t.check(s.player.x !== moved.x || s.player.y !== moved.y, `the marine is back at the start (${moved.x},${moved.y} → ${s.player.x},${s.player.y})`);
   t.check((await panel(p)).kill_total === 0, "the panel's kill count starts over");
   t.check(/YOU DIED/.test(await text(p, "#coach-tip")), "the tip says what happened");
+  t.check((await sent(p, "Died")).length === 1, "and counts as Died, once");
 });
 
 test("dying for real, then E at once: back in a fresh level", async (t, b) => {
@@ -428,6 +445,8 @@ test("AI settings: each provider's key, checked, kept and forgotten", async (t, 
     t.check((await saved(p)).keys[id] === `${id}-key`, `${id}: the key is kept in this browser`);
   }
   t.check(!(await p.locator("#ai-model option", {hasText: "no-tools"}).count()), "OpenRouter lists only models with tools");
+  t.check((await sent(p, "AI provider")).map(e => e.provider).join() === "anthropic,openai,openrouter"
+          && (await sent(p, "AI key checked")).every(e => e.ok === "yes"), "each pick counts as AI provider, each key as AI key checked");
   await p.click("#ai-check");
   await until(p, () => /The key works/.test(document.getElementById("ai-msg").textContent));
   t.check(true, "CHECK KEY checks it again");
@@ -479,6 +498,7 @@ test("AI settings: Connect AI, checked; set up, the builder opens", async (t, b)
   await p.click("#cai-check");
   await until(p, () => /Connected/.test(document.getElementById("cai-msg").textContent));
   t.check(/2 read-only tools, 3 connections, Salesforce, Zendesk and Stripe/.test(await text(p, "#cai-msg")), `CHECK lists the connections (${await text(p, "#cai-msg")})`);
+  t.check((await sent(p, "Connect AI checked")).at(-1)?.ok === "yes", "counted as Connect AI checked, ok=yes");
   t.check(/Ready/.test(await text(p, "#ai-status")) && await p.isVisible("#ai-next"), "the dialog says it's ready to build");
   t.check((await saved(p)).connectAI.user === "test@example.com" && (await saved(p)).connectAI.url === "", "Connect AI's own URL is kept as the default");
   await p.click("#ai-settings [data-close]");
@@ -510,6 +530,7 @@ for (const [provider, name] of [["anthropic", "CLAUDE-SONNET-5-5"], ["openai", "
     await tipSays(p, `WATCHING ${name} PLAY`, 5000);
     await gameSays(p, s => s.options.claude_plays === 1);
     t.check(true, "it plays");
+    t.check((await sent(p, "Watch own AI"))[0]?.provider === provider, "counted as Watch own AI, with the provider");
     await until(p, () => !document.getElementById("play").hidden);
     t.check(await text(p, "#s-model") === "SONNET-5-5", `BUILT BY names who built the level, not who plays (${await text(p, "#s-model")})`);
     const [who, title] = await p.evaluate(() => [document.getElementById("play-who"), document.getElementById("play-who").parentElement]
@@ -594,6 +615,7 @@ test("builder: a level from the visitor's data, played, then back to the demo", 
   t.check(await ideas.count() >= 2, `it offers a few questions (${await ideas.count()})`);
   await ideas.nth(1).click();
   t.check(await p.inputValue("#build-q") === await ideas.nth(1).getAttribute("data-idea"), "a suggested question fills the box");
+  t.check((await sent(p, "Suggested question")).length === 1, "and counts as Suggested question");
   await p.fill("#build-q", "");
   await p.click("#build-go");
   t.check(/Type a question first/.test(await text(p, "#build-msg")), "an empty question is turned down");
@@ -602,10 +624,14 @@ test("builder: a level from the visitor's data, played, then back to the demo", 
   await p.click("#build-go");
   await until(p, () => document.body.classList.contains("building"), undefined, 10000);
   t.check(true, "the building screen shows");
+  t.check((await sent(p, "Build level"))[0]?.provider === "anthropic", "counted as Build level, with the provider");
+  // Level built is sent in the moment before the page reloads into the new level
+  const built = until(p, () => (window.plausible.q || []).some(a => a[0] === "Level built"), undefined, 180000).then(() => true, () => false);
   const failed = until(p, () => /Couldn't/.test(document.getElementById("build-msg")?.textContent || ""), undefined, 180000)
     .then(() => p.textContent("#build-msg"));
   const why = await Promise.race([reloaded.then(() => null), failed]);
   if (why) throw new Error(`the level didn't build: ${why}`);
+  t.check(await built, "counted as Level built");
   await started(p);
   t.check(/read your Salesforce, Zendesk and Stripe/.test(await text(p, "#coach-intro p")), "the page plays the visitor's level");
   t.check(p.connectAICalls.some(c => c.name === "queryData" && c.arguments.query === QUERY.query), "the model read records through Connect AI to plan it");
@@ -819,6 +845,12 @@ test("embed: after Claude clears the level, it plays it again", async (t, b) => 
   await killAll(p);
   await p.waitForSelector("#coach-end:not([hidden])", {timeout: 60000});
   t.check(/LEVEL CLEAR/.test(await text(p, "#coach-end")), "Claude's level clear shows");
+  t.check(/Make one from yours/.test(await text(p, "#coach-end")), "it offers a level from the reader's own MCP data");
+  t.check(await connectAIClick(p, "#coach-end a[href='https://cloud.cdata.com/']") === "end-card",
+          "BUILD A LEVEL FROM YOUR DATA counts as Try Connect AI, where=end-card");
+  const card = await p.locator("#coach-end .card").boundingBox();
+  const buttons = await p.locator("#coach-end .row").boundingBox();
+  t.check(buttons.y + buttons.height <= card.y + card.height + 1 && card.y + card.height <= 712, "the card and both buttons fit the embed");
   await p.mouse.move(400, 20);   // off the card, on the logo strip
   await p.waitForSelector("#coach-end", {state: "hidden", timeout: 30000});
   await gameSays(p, s => s.options.claude_plays === 1 && s.player.kills === 0 && s.monsters.length === 45, 20000);
@@ -896,6 +928,28 @@ test("phones with reduced motion get the still, and the clip only on play", asyn
   await p.waitForTimeout(1500);
   const clip = await p.evaluate(() => { const v = document.querySelector("#desktop-only .clip"); return {paused: v.paused, controls: v.controls, poster: v.poster}; });
   t.check(clip.paused && clip.controls && /phone-clip\.jpg$/.test(clip.poster), `it stays on the still, with controls (${JSON.stringify(clip)})`);
+});
+
+test("analytics: a missing page and the site's own JS errors reach Plausible", async (t, b) => {
+  // its own context: open() counts any page error as a failure, and this test throws one on purpose
+  const ctx = await b.newContext();
+  t.contexts.push(ctx);
+  const p = await ctx.newPage();
+  await p.route("https://plausible.joekarlsson.io/**", r => r.fulfill({status: 204, body: ""}));
+  await p.goto(SITE + "404.html");
+  const sent = name => p.evaluate(n => (window.plausible.q || []).filter(a => a[0] === n).length, name);
+  t.check(await sent("404") === 1, "404.html sends one 404 event");
+  // a same-origin script file, like a bug in web.js; a script Playwright adds itself has no filename
+  await p.route(url => url.pathname.endsWith("/e2e-throw.js"), r => r.fulfill({contentType: "text/javascript", body: "throw new Error('e2e check')"}));
+  const throwFromOwnScript = () => p.evaluate(() => new Promise(done => {
+    const s = document.createElement("script");
+    s.src = "e2e-throw.js?" + Math.random();
+    s.onload = s.onerror = done;
+    document.body.append(s);
+  }));
+  await throwFromOwnScript();
+  await throwFromOwnScript();
+  t.check(await sent("JS Error") === 1, "an error from the page's own code sends one JS Error, however many follow");
 });
 
 // ---------- run ----------

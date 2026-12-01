@@ -1,8 +1,10 @@
 // The full-screen layout's backdrop: one borderless window over the whole main screen,
 // showing the side panel's stage page in a web view, with the menu bar and the Dock hidden.
 // raid.sh starts it, then places the game's borderless window on the page's game box.
-//   osascript -l JavaScript tools/stage.js <url>
+//   osascript -l JavaScript tools/stage.js <url> <relayout file>
 // Cmd-Q on it ends the raid (raid.sh watches for that); raid.sh also stops it when the game ends.
+// When its screen changes size (mirroring turned on, a projector plugged in), it writes the
+// relayout file and quits, and raid.sh starts the game again on a new stage laid out for it.
 ObjC.import("Cocoa");
 ObjC.import("WebKit");
 
@@ -28,6 +30,17 @@ ObjC.registerSubclass({name: "StageDelegate", superclass: "NSObject", protocols:
 // reach a JXA script's observer, but a timer runs. Only a change counts: the Terminal that ran
 // raid.sh is still in front when the stage opens.
 let lastFront = 0;
+let win = null, screenFrame = "", relayoutFile = "";
+function frameOf(screen) {
+  if (screen.isNil()) return "";
+  const f = screen.frame;
+  return [f.origin.x, f.origin.y, f.size.width, f.size.height].join(" ");
+}
+function checkScreen() {
+  if (frameOf(win.screen) === screenFrame) return;
+  $(screenFrame).writeToFileAtomicallyEncodingError(relayoutFile, true, $.NSUTF8StringEncoding, null);
+  $.NSApplication.sharedApplication.terminate(null);
+}
 function checkFront() {
   const app = $.NSApplication.sharedApplication;
   const front = $.NSWorkspace.sharedWorkspace.frontmostApplication;
@@ -46,7 +59,7 @@ function run(argv) {
   app.delegate = delegate;
   const front = $.NSWorkspace.sharedWorkspace.frontmostApplication;
   if (!front.isNil()) lastFront = front.processIdentifier;
-  $.NSTimer.scheduledTimerWithTimeIntervalRepeatsBlock(0.5, true, () => checkFront());
+  $.NSTimer.scheduledTimerWithTimeIntervalRepeatsBlock(0.5, true, () => { checkFront(); if (relayoutFile) checkScreen(); });
 
   const menu = $.NSMenu.alloc.init, item = $.NSMenuItem.alloc.init, sub = $.NSMenu.alloc.init;
   sub.addItem($.NSMenuItem.alloc.initWithTitleActionKeyEquivalent("Quit", "terminate:", "q"));
@@ -62,7 +75,7 @@ function run(argv) {
   app.mainMenu = menu;
 
   const frame = $.NSScreen.mainScreen.frame;
-  const win = $.StageWindow.alloc.initWithContentRectStyleMaskBackingDefer(
+  win = $.StageWindow.alloc.initWithContentRectStyleMaskBackingDefer(
     frame, $.NSWindowStyleMaskBorderless, $.NSBackingStoreBuffered, false);
   win.backgroundColor = $.NSColor.blackColor;
   const view = $.StageWebView.alloc.initWithFrameConfiguration(
@@ -73,6 +86,8 @@ function run(argv) {
     $.NSURL.URLWithString(argv[0]), $.NSURLRequestReloadIgnoringLocalCacheData, 30));
   win.contentView = view;
   win.makeKeyAndOrderFront(null);
+  screenFrame = frameOf(win.screen);
+  relayoutFile = argv[1] || "";
   app.activateIgnoringOtherApps(true);
   app.run;
 }

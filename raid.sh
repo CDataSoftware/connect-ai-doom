@@ -302,8 +302,9 @@ pkill -f "$PWD/tools/stage.js" 2>/dev/null || true
 # set aside: put the real level back before anything reads it.
 if [[ -f state/mission-live.json ]]; then mv -f state/mission-live.json state/mission.json; fi
 
-# A question asked from the panel of a raid that was killed mid-briefing is stale.
-rm -f state/ask.json state/asking.json state/ask-failed.json
+# A question asked from the panel of a raid that was killed mid-briefing is stale, and so is a
+# display change its stage saw.
+rm -f state/ask.json state/asking.json state/ask-failed.json state/relayout
 
 PIDS=()
 # with set -e a failed kill would be the exit code; game.json tells the panel a game is on
@@ -324,21 +325,26 @@ PANEL_URL="http://localhost:$PANEL_PORT"
 # right third. LAYOUT=off keeps psdoom's 1280x800 window and opens the panel in a browser tab.
 # GEOMETRY=WxH sets the game's size either way.
 GEOMETRY=${GEOMETRY:-1280x800}
-STAGE=""
+GAME_GEOMETRY=$GEOMETRY
+STAGE="" FULL=""
 if [[ "${LAYOUT:-full}" == full && -z "${NO_PANEL:-}" ]]; then
   PATCHED=$(shasum -a 256 patches/psdoom-ng-connect-doom.patch 2>/dev/null | cut -d' ' -f1 || true)
   if [[ "$(cat vendor/src/psdoom-ng/.connect-doom-patch 2>/dev/null)" != "$PATCHED" ]]; then
     echo "The game was built from an older patch: run ./setup.sh again for the full-screen layout." >&2
   else
-    # The screen the Terminal is on: its top-left corner in global (top-down) coordinates, its
-    # width and height, and the strip at the top the notch or menu bar keeps.
-    STAGE=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); var s = $.NSScreen.mainScreen, f = s.frame;
-      var top = $.NSScreen.screens.objectAtIndex(0).frame.size.height;
-      [f.origin.x, top - f.origin.y - f.size.height, f.size.width, f.size.height, s.safeAreaInsets.top]
-        .map(Math.round).join(" ")' 2>/dev/null || true)
+    FULL=1
   fi
 fi
-if [[ -n "$STAGE" ]]; then
+# Lays the stage out on the screen the Terminal is on, and again when the display changes
+# (mirroring turned on, a projector plugged in): the stage notices and quits for a new one.
+lay_out() {
+  # Its top-left corner in global (top-down) coordinates, its width and height, and the strip
+  # at the top the notch or menu bar keeps.
+  STAGE=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); var s = $.NSScreen.mainScreen, f = s.frame;
+    var top = $.NSScreen.screens.objectAtIndex(0).frame.size.height;
+    [f.origin.x, top - f.origin.y - f.size.height, f.size.width, f.size.height, s.safeAreaInsets.top]
+      .map(Math.round).join(" ")' 2>/dev/null || true)
+  [[ -n "$STAGE" ]] || return 0
   read -r SX SY SW SH ST <<<"$STAGE"
   STAGE_W=$((SW * 2 / 3))
   # psdoom snaps to its aspect-corrected modes (n x 320x240 or n x 256x200): the biggest that
@@ -348,17 +354,23 @@ if [[ -n "$STAGE" ]]; then
     w=${mode%x*} h=${mode#*x}
     if ((w <= STAGE_W && h <= SH - ST - 96 && w * h > GW * GH)); then GW=$w GH=$h; fi
   done
+  GEOMETRY=$GAME_GEOMETRY
   [[ "$GEOMETRY" == 1280x800 ]] && GEOMETRY="${GW}x${GH}"
   GW=${GEOMETRY%x*} GH=${GEOMETRY#*x}
   GX=$(((STAGE_W - GW) / 2)) GY=$((ST + (SH - ST - GH) / 2))
   export SDL_VIDEO_WINDOW_POS="$((SX + GX)),$((SY + GY))" PSDOOM_FRAMELESS=1
-fi
+}
+if [[ -n "$FULL" ]]; then lay_out; fi
 
 open_panel() {
   if [[ -n "$STAGE" ]]; then
-    osascript -l JavaScript "$PWD/tools/stage.js" "$PANEL_URL/?stage=$GX,$GY,$GW,$GH,$STAGE_W,$ST" >/dev/null 2>&1 &
+    osascript -l JavaScript "$PWD/tools/stage.js" "$PANEL_URL/?stage=$GX,$GY,$GW,$GH,$STAGE_W,$ST" \
+      "$PWD/state/relayout" >/dev/null 2>&1 &
     PIDS+=($!)
     export PSDOOM_STAGE_PID=$!   # the game floats while the stage is showing
+    # The stage quitting (Cmd-Q, or a display change) ends the game. psdoom ignores SIGTERM, so it gets SIGKILL.
+    ( while kill -0 "$PSDOOM_STAGE_PID" 2>/dev/null; do /bin/sleep 1; done; pkill -9 -P $$ -x psdoom || true ) &
+    PIDS+=($!)
     return
   fi
   open "$PANEL_URL"
@@ -410,8 +422,19 @@ json.dump({"question": sys.argv[1], "at": time.time()}, open("state/ask-failed.j
   load_options
 }
 
+# The stage quit over a display change (tools/stage.js wrote state/relayout): a new stage, laid
+# out for the screen as it is now. The game in progress was ended with it.
+follow_display() {
+  [[ -f state/relayout ]] || return 1
+  rm -f state/relayout state/game.json
+  echo "The display changed: laying the game out for it again." >&2
+  lay_out
+  open_panel
+}
+
 GAME_PIDS=()
 while :; do
+  follow_display || true   # a display change during a briefing
   # The last game's agent channel goes first: its state.json still holds that game's switches,
   # and the bridge reads Saved data from it before options.json and the flags.
   mkdir -p state/agent && rm -f state/agent/*
@@ -484,12 +507,6 @@ CFG
   GAME_MODE=player; [[ -n "$PLAYS" ]] && GAME_MODE=claude
   printf '{"mode": "%s", "started": %s}\n' "$GAME_MODE" "$(date +%s)" > state/game.json
 
-  # Cmd-Q on the stage ends the raid. psdoom ignores SIGTERM, so it gets SIGKILL.
-  if [[ -n "${PSDOOM_STAGE_PID:-}" && -z "${STAGE_WATCHED:-}" ]]; then
-    ( while kill -0 "$PSDOOM_STAGE_PID" 2>/dev/null; do /bin/sleep 1; done; pkill -9 -P $$ -x psdoom || true ) &
-    PIDS+=($!) STAGE_WATCHED=1
-  fi
-
   # -nopslev: spawn monsters into the three arenas of the level
   # -psallusers: don't filter monsters by Unix user
   # In the background and waited on with 2>/dev/null: Cmd-Q and the question box end the game with
@@ -503,6 +520,7 @@ CFG
   disown -a 2>/dev/null || true   # as in the EXIT trap: no "Terminated: 15" lines
   kill ${GAME_PIDS[@]+"${GAME_PIDS[@]}"} 2>/dev/null || true
   GAME_PIDS=()
+  if follow_display; then continue; fi   # the same level again, laid out for the new display
   [[ -f state/ask.json ]] || break
   if [[ -n "${PSDOOM_STAGE_PID:-}" ]] && ! kill -0 "$PSDOOM_STAGE_PID" 2>/dev/null; then break; fi
   rm -f state/game.json   # the panel shows the briefing, not the game, until the next one starts

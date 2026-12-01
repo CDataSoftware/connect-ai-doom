@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page not found · Connect AI × DOOM</title>
+<meta name="robots" content="noindex">
+<!-- GitHub Pages serves this for any missing path at any depth, so links resolve from the site root -->
+<base href="/connect-ai-doom/">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+  :root {
+    --depth: #15151C; --depth-2: #1D1D26; --line: #34344A; --clarity: #F1EEE9; --balance: #B5B9BC;
+    --agility: #FFE500; --doom-red: #E8290B;
+    --pixel: "Press Start 2P", monospace;
+    --sans: "DM Sans", -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --mono: "DM Mono", ui-monospace, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--depth); color: var(--clarity); font: 16px/1.6 var(--sans); }
+  a { color: var(--agility); }
+  .wrap { max-width: 780px; margin: 0 auto; padding: 0 16px; }
+  nav.top { border-bottom: 1px solid var(--line); }
+  nav.top .wrap { display: flex; align-items: center; gap: 18px; padding-top: 14px; padding-bottom: 14px; }
+  nav.top .home { display: flex; align-items: center; gap: 10px; text-decoration: none; margin-right: auto; }
+  nav.top .home img { height: 22px; display: block; }
+  nav.top .home .doom { font: 13px/1 var(--pixel); color: var(--doom-red); letter-spacing: 1px; }
+  nav.top .home .x { color: var(--balance); font: 15px/1 var(--mono); }
+  nav.top a.link { font: 9px/1 var(--pixel); color: var(--balance); text-decoration: none; letter-spacing: 1px; }
+  nav.top a.link:hover, nav.top a.link:focus-visible { color: var(--agility); }
+  h1 { font: 700 clamp(26px, 5vw, 36px)/1.15 var(--sans); margin: 40px 0 12px; }
+  .lede { color: var(--balance); margin: 0 0 28px; }
+  section { background: var(--depth-2); border: 1px solid var(--line); border-radius: 4px; padding: 16px 18px; margin: 0 0 12px; }
+  h2 { font: 10px/1.6 var(--pixel); color: var(--agility); letter-spacing: 1px; margin: 0 0 8px; }
+  p { margin: 0 0 8px; }
+  p:last-child { margin: 0; }
+  .muted { color: var(--balance); font-size: 14px; }
+  footer { padding: 24px 0 40px; color: var(--balance); font-size: 14px; }
+</style>
+</head>
+<body>
+<nav class="top"><div class="wrap">
+  <a class="home" href="./"><img src="brand/connect-ai.svg" alt="Connect AI"><span class="x">×</span><span class="doom">DOOM</span></a>
+  <a class="link" href="./">PLAY</a>
+  <a class="link" href="about.html">ABOUT</a>
+</div></nav>
+
+<main class="wrap">
+  <h1>No level here</h1>
+  <p class="lede">This page doesn't exist. The game is <a href="./">one click away</a>.</p>
+</main>
+<script>plausible('404', { props: { path: location.pathname } });</script>
+</body>
+</html>

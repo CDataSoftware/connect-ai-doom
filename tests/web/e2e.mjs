@@ -905,6 +905,28 @@ test("embed: on a phone, a picture of the game", async (t, b) => {
   t.check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing wider than the phone");
 });
 
+test("analytics: a missing page and the site's own JS errors reach Plausible", async (t, b) => {
+  // its own context: open() counts any page error as a failure, and this test throws one on purpose
+  const ctx = await b.newContext();
+  t.contexts.push(ctx);
+  const p = await ctx.newPage();
+  await p.route("https://plausible.joekarlsson.io/**", r => r.fulfill({status: 204, body: ""}));
+  await p.goto(SITE + "404.html");
+  const sent = name => p.evaluate(n => (window.plausible.q || []).filter(a => a[0] === n).length, name);
+  t.check(await sent("404") === 1, "404.html sends one 404 event");
+  // a same-origin script file, like a bug in web.js; a script Playwright adds itself has no filename
+  await p.route(url => url.pathname.endsWith("/e2e-throw.js"), r => r.fulfill({contentType: "text/javascript", body: "throw new Error('e2e check')"}));
+  const throwFromOwnScript = () => p.evaluate(() => new Promise(done => {
+    const s = document.createElement("script");
+    s.src = "e2e-throw.js?" + Math.random();
+    s.onload = s.onerror = done;
+    document.body.append(s);
+  }));
+  await throwFromOwnScript();
+  await throwFromOwnScript();
+  t.check(await sent("JS Error") === 1, "an error from the page's own code sends one JS Error, however many follow");
+});
+
 // ---------- run ----------
 const server = spawn("python3", ["-m", "http.server", String(PORT), "--bind", "127.0.0.1", "-d", DIST], {stdio: "ignore"});
 const browser = await chromium.launch(process.env.CHROMIUM ? {executablePath: process.env.CHROMIUM} : {});

@@ -17,6 +17,7 @@ on:
       - leaderboard.py
       - play.py
       - tests/web/**
+      - requirements-dev.txt   # the build installs it
       - .github/workflows/pages.yml
   workflow_dispatch:
 permissions:

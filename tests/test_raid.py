@@ -282,19 +282,24 @@ class RaidTest(unittest.TestCase):
         self.assertEqual(cache["source"], "connect-ai-mcp")
 
     def ask_from_the_panel(self, env, question):
-        """The first game asks a new question from the panel's box, and waits to be ended (a copy
-        of sleep named psdoom, so the panel's pkill -x psdoom finds it); the next game plays."""
+        """The first game asks a new question from the panel's box, and waits to be ended (sleep
+        run as psdoom, so the panel's pkill -x psdoom finds it); the next game plays."""
         bin_ = self.repo / "vendor/src/psdoom-ng/trunk/src"
         (bin_ / "psdoom").rename(bin_ / "psdoom-game")
-        shutil.copy("/bin/sleep", self.base / "psdoom")         # copy2 trips on /bin's system flags
+        # A link, not a copy: macOS kills a copy of /bin/sleep at launch (launch constraints on
+        # Apple's binaries), so the fake game died at once and the panel never had to end it.
+        (self.base / "psdoom").symlink_to("/bin/sleep")
         self.install("vendor/src/psdoom-ng/trunk/src/psdoom", rf'''#!/bin/bash
 if [[ ! -f state/asked ]]; then
   touch state/asked
   [[ -n "${{BREAK_BRIEF:-}}" ]] && echo '[]' > "$FAKE_CLAUDE_STREAM"     # Claude finds nothing
-  python3 -c "import json, sys, urllib.request
+  # Ask once this process runs as psdoom: before the exec, macOS names it bash, so the panel's
+  # pkill would find no game and the 60 s sleep would run out.
+  ( while [[ $(ps -o comm= -p $$) != *psdoom ]]; do /bin/sleep 0.1; done
+    python3 -c "import json, sys, urllib.request
 r = urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:$PANEL_PORT/ask', method='POST',
     data=json.dumps({{'question': sys.argv[1]}}).encode(), headers={{'Content-Type': 'application/json'}}))
-print(r.status, r.read().decode())" {json.dumps(question)} > state/ask-reply.txt
+print(r.status, r.read().decode())" {json.dumps(question)} > state/ask-reply.txt ) &
   exec "{self.base / 'psdoom'}" 60
 fi
 exec "$0-game" "$@"

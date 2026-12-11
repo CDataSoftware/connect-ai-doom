@@ -450,7 +450,7 @@ if __name__ == "__main__":
         i = args.index("--records")
         try:
             records = json.load(open(args[i + 1]))["monsters"]
-        except (OSError, ValueError, KeyError):
+        except FileNotFoundError:   # no cache yet: the level starts with no records
             pass
         del args[i:i + 2]
     brand = "--brand" in args

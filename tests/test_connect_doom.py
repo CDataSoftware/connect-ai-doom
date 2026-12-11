@@ -390,6 +390,17 @@ class PollCLITest(unittest.TestCase):
                 self.assertIn("usage: connect_doom.py {list|kill|hit|lookup|vault|poll|check|score|reset|panel|state}", r.stderr)
 
 
+class LiveEventsTest(unittest.TestCase):
+    def test_skips_only_a_half_written_last_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "run.jsonl"
+            log.write_text('{"a": 1}\n{"b": 2}\n{"c":')
+            self.assertEqual(cd.live_events(log), [{"a": 1}, {"b": 2}])
+            log.write_text('{"a": 1}\ngarbage\n{"c": 3}\n')
+            with self.assertRaises(json.JSONDecodeError):
+                cd.live_events(log)
+
+
 class AskTest(unittest.TestCase):
     """A question from the panel's box: ask.json for raid.sh, and the game ended for the new level."""
 

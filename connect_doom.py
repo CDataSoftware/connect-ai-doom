@@ -540,11 +540,12 @@ def leaderboard_state(mission):
 
 def live_events(path):
     """A run's event log; skips a last line that's still being written."""
-    events = []
-    for line in path.read_text().splitlines() if path.exists() else []:
+    lines = path.read_text().splitlines() if path.exists() else []
+    events = [json.loads(line) for line in lines[:-1]]
+    if lines:
         try:
-            events.append(json.loads(line))
-        except json.JSONDecodeError:
+            events.append(json.loads(lines[-1]))
+        except json.JSONDecodeError:   # the writer is mid-line
             pass
     return events
 

@@ -476,5 +476,21 @@ class BrandingTest(unittest.TestCase):
             self.assertIn("PVAULT", dict(wad_lumps((Path(tmp) / "b.wad").read_bytes())))
 
 
+class ArenaCLITest(unittest.TestCase):
+    def run_cli(self, records):
+        with tempfile.TemporaryDirectory() as tmp:
+            return subprocess.run([sys.executable, str(ROOT / "tools/make_arena.py"), f"{tmp}/a.wad",
+                                   "--records", records(tmp)], capture_output=True, text=True, timeout=60)
+
+    def test_a_missing_cache_builds_and_a_corrupt_one_fails(self):
+        self.assertEqual(self.run_cli(lambda tmp: f"{tmp}/none.json").returncode, 0)
+        def corrupt(tmp):
+            Path(tmp, "cache.json").write_text('{"monsters": ')
+            return f"{tmp}/cache.json"
+        r = self.run_cli(corrupt)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("JSONDecodeError", r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -186,6 +186,11 @@ class BoardTest(unittest.TestCase):
         self.assertIn("Leaderboard for Who is at risk? (1 runs", text)
         self.assertRegex(text, r"1\s+gemini-3.7-flash\s+saved\s+1\s+1/1\s+2:05\s+100%\s+0\s+100%\s+1/1\s+493k\s+\$0.40")
 
+    def test_a_corrupt_mission_raises_instead_of_showing_every_level(self):
+        (self.state / "mission.json").write_text('{"question": ')
+        with self.assertRaises(json.JSONDecodeError), redirect_stdout(io.StringIO()):
+            leaderboard.main([])
+
 
 if __name__ == "__main__":
     unittest.main()

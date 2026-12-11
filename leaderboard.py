@@ -235,7 +235,7 @@ def main(args):
         try:
             m = json.loads((STATE / "mission.json").read_text())
             level, title = level_key(m), m["question"]
-        except (FileNotFoundError, json.JSONDecodeError, KeyError):
+        except FileNotFoundError:   # no level built yet: show every level
             pass
     rules = None if "any-rules" in args else RULES
     rows = board(level, rules)
